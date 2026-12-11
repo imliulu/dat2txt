@@ -6,6 +6,11 @@
 
 本项目为个人开发自用，所以也仅收纳了自己需要的规则。
 
+## YouTube域名列表
+`https://raw.githubusercontent.com/imliulu/dat2txt/refs/heads/main/youtube/youtube.txt`
+
+## 广告域名列表
+`https://raw.githubusercontent.com/imliulu/dat2txt/refs/heads/main/advertise/advertise.txt`
 
 
 ### 准备数据文件
