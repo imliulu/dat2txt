@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dat2txt"
+version = "1.0.0"
+description = "Export V2Ray/Xray geosite (dlc.dat) categories to TXT, one domain per line"
+requires-python = ">=3.8"
+dependencies = []
+
+[project.scripts]
+dat2txt = "dat2txt:main"
+
+[tool.setuptools]
+py-modules = ["dat2txt"]

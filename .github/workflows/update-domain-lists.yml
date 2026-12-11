@@ -1,0 +1,49 @@
+name: Update domain lists
+
+on:
+  schedule:
+    - cron: "0 22 * * *"   # 每天 UTC 22:00（北京时间 06:00）
+  workflow_dispatch:        # 允许在 Actions 页面手动运行
+
+permissions:
+  contents: write           # 需要推送提交
+
+concurrency:
+  group: update-domain-lists
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download latest geosite.dat (Loyalsoldier)
+        run: |
+          base=https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download
+          mkdir -p "$RUNNER_TEMP/geosite"
+          cd "$RUNNER_TEMP/geosite"
+          curl -fsSL --retry 3 -o geosite.dat "$base/geosite.dat"
+          curl -fsSL --retry 3 -o geosite.dat.sha256sum "$base/geosite.dat.sha256sum"
+          sha256sum -c geosite.dat.sha256sum
+
+      - name: Export domain lists
+        run: bash scripts/export-lists.sh "$RUNNER_TEMP/geosite/geosite.dat" lists.conf .
+
+      - name: Commit if changed
+        # 即使某个清单导出失败，也提交其余成功的清单（失败的那步仍会让本次运行标红）
+        if: ${{ !cancelled() }}
+        run: |
+          # 只提交 lists.conf 里配置、且实际存在的输出文件
+          for f in $(awk '!/^[[:space:]]*(#|$)/ {print $1"/"$1".txt"}' lists.conf); do
+            if [ -f "$f" ]; then git add -- "$f"; fi
+          done
+          if git diff --cached --quiet; then
+            echo "No changes."
+            exit 0
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: update domain lists ($(date -u +%Y-%m-%d))"
+          git push

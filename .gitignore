@@ -1,0 +1,15 @@
+# 原始数据，workflow 每次运行会重新下载
+dlc.dat
+*.dat
+
+# 本地测试导出的文件
+*.TXT
+
+# Python
+__pycache__/
+*.egg-info/
+build/
+
+# 本地手动导出的清单
+export/
+*.swp
