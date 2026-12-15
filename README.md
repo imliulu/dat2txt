@@ -33,17 +33,17 @@ curl -LO https://github.com/v2fly/domain-list-community/releases/latest/download
 工具默认读取**当前目录**下的 `geosite.dat`，没有的话再读 `dlc.dat`。文件在其他位置时，可以用 `-d` 指定路径，或者设置环境变量 `DLC_DAT`：
 
 ```bash
-dlc2txt -d /path/to/geosite.dat list
-dlc2txt /path/to/geosite.dat list      # 同上，文件路径也可以直接写在子命令前面
+dat2txt -d /path/to/geosite.dat list
+dat2txt /path/to/geosite.dat list      # 同上，文件路径也可以直接写在子命令前面
 export DLC_DAT=/path/to/dlc.dat
 ```
 
 ### 查看帮助
 
 ```bash
-dlc2txt                 # 不带参数时显示完整帮助和示例
-dlc2txt export -h       # 查看某个子命令的参数
-dlc2txt -V              # 查看版本号
+dat2txt                 # 不带参数时显示完整帮助和示例
+dat2txt export -h       # 查看某个子命令的参数
+dat2txt -V              # 查看版本号
 ```
 
 ### 子命令
@@ -51,19 +51,19 @@ dlc2txt -V              # 查看版本号
 #### `list`：列出分类（简写 `ls`）
 
 ```bash
-dlc2txt list                     # 列出全部分类和每个分类的规则数
-dlc2txt list -k google           # 只列出名称包含 google 的分类
-dlc2txt list --sort count        # 按规则数从多到少排序（另可选 name、file）
+dat2txt list                     # 列出全部分类和每个分类的规则数
+dat2txt list -k google           # 只列出名称包含 google 的分类
+dat2txt list --sort count        # 按规则数从多到少排序（另可选 name、file）
 ```
 
 #### `export`：导出分类（简写 `ex`）
 
 ```bash
-dlc2txt export cn google openai            # 生成 CN.TXT、GOOGLE.TXT、OPENAI.TXT
-dlc2txt export --all -o out                # 导出全部分类到 out/ 目录
-dlc2txt export google --attr cn            # 只导出带 @cn 标签的规则
-dlc2txt export cn --exclude-attr ads       # 排除带 @ads 标签的规则
-dlc2txt export cn -t domain,full,regexp    # 同时导出正则规则
+dat2txt export cn google openai            # 生成 CN.TXT、GOOGLE.TXT、OPENAI.TXT
+dat2txt export --all -o out                # 导出全部分类到 out/ 目录
+dat2txt export google --attr cn            # 只导出带 @cn 标签的规则
+dat2txt export cn --exclude-attr ads       # 排除带 @ads 标签的规则
+dat2txt export cn -t domain,full,regexp    # 同时导出正则规则
 ```
 
 | 参数 | 说明 |
@@ -89,8 +89,8 @@ dlc2txt export cn -t domain,full,regexp    # 同时导出正则规则
 #### `search`：查询域名属于哪些分类（简写 `s`）
 
 ```bash
-dlc2txt search www.youtube.com
-dlc2txt search https://claude.ai/new       # 也可以直接粘贴网址
+dat2txt search www.youtube.com
+dat2txt search https://claude.ai/new       # 也可以直接粘贴网址
 ```
 
 ```
@@ -133,6 +133,7 @@ CATEGORY-AI-!CN              domain:claude.ai
 | `twitter/twitter.txt` | `TWITTER` | Twitter / X | 24 |
 | `youtube/youtube.txt` | `YOUTUBE` | YouTube | 180 |
 | `cn/cn.txt` | `CN` | 中国大陆域名（含 dnsmasq-china-list） | 10.9 万 |
+| `cn/china-list.txt` | `CHINA-LIST` | dnsmasq-china-list 原始清单 | 10.8 万 |
 | `advertise/advertise.txt` | `CATEGORY-ADS-ALL` | 广告域名（合并多个广告过滤清单） | 21 万 |
 | `ai/ai.txt` | `CATEGORY-AI-!CN` | 境外 AI 服务 | 230 |
 | `gfw/gfw.txt` | `GFW` | 被墙域名（基于 gfwlist） | 4,500 |
@@ -148,11 +149,14 @@ CATEGORY-AI-!CN              domain:claude.ai
 # 输出到 <输出名>/<输出名>.txt
 google      GOOGLE
 
+# 输出名带 / 时当作路径，可以把多个清单放进同一个目录
+cn/china-list  CHINA-LIST      # 输出到 cn/china-list.txt
+
 # 多个分类用逗号分隔，会合并去重
 ai          CATEGORY-AI-!CN,CATEGORY-AI-CN
 ```
 
-可以先用 `dlc2txt list -k 关键字` 查到准确的分类名再填写。改完提交即可，workflow 不需要修改。
+可以先用 `dat2txt list -k 关键字` 查到准确的分类名再填写。改完提交即可，workflow 不需要修改。
 
 ### 本地试运行
 

@@ -36,7 +36,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           # 只提交 lists.conf 里配置、且实际存在的输出文件
-          for f in $(awk '!/^[[:space:]]*(#|$)/ {print $1"/"$1".txt"}' lists.conf); do
+          for f in $(bash scripts/export-lists.sh --paths lists.conf); do
             if [ -f "$f" ]; then git add -- "$f"; fi
           done
           if git diff --cached --quiet; then
