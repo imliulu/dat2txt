@@ -1,8 +1,11 @@
 # dat2txt
 
-把 V2Ray / Xray 的域名规则库 `geosite.dat` / `dlc.dat` 按分类导出成纯文本域名清单，并通过 GitHub Actions 每天自动更新。
+把 V2Ray / Xray 的规则库按分类导出成纯文本清单，并通过 GitHub Actions 每天自动更新：
 
-本项目使用 [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) 发布的 `geosite.dat`。这类文件是 Protobuf 二进制格式，不能直接阅读。本项目把它转换成每行一个域名的 TXT 文件，方便在其他工具里使用。
+- `geosite.dat` / `dlc.dat`：域名，导出后每行一个域名
+- `geoip.dat`：IP，导出后每行一个 CIDR，如 `1.0.1.0/24`
+
+本项目使用 [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat) 发布的 `geosite.dat` 和 `geoip.dat`。这类文件是 Protobuf 二进制格式，不能直接阅读。本项目把它们转换成 TXT 文件，方便在其他工具里使用。
 
 本项目为个人开发自用，所以也仅收纳了自己需要的规则。
 
@@ -18,10 +21,11 @@
 
 ### 准备数据文件
 
-下载 Loyalsoldier 的 `geosite.dat`（本项目使用的数据）：
+下载 Loyalsoldier 的 `geosite.dat` 和 `geoip.dat`（本项目使用的数据）：
 
 ```bash
 curl -LO https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat
+curl -LO https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat
 ```
 
 也可以使用 v2fly 官方的 `dlc.dat`，分类较少，但没有第三方扩充的内容：
@@ -30,13 +34,16 @@ curl -LO https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/downloa
 curl -LO https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat
 ```
 
-工具默认读取**当前目录**下的 `geosite.dat`，没有的话再读 `dlc.dat`。文件在其他位置时，可以用 `-d` 指定路径，或者设置环境变量 `DLC_DAT`：
+工具默认读取**当前目录**下的 `geosite.dat`，没有的话再读 `dlc.dat`。使用其他文件（包括 `geoip.dat`）时，可以用 `-d` 指定路径，或者设置环境变量 `DLC_DAT`：
 
 ```bash
 dat2txt -d /path/to/geosite.dat list
 dat2txt /path/to/geosite.dat list      # 同上，文件路径也可以直接写在子命令前面
+dat2txt geoip.dat list                 # geoip.dat 用法相同
 export DLC_DAT=/path/to/dlc.dat
 ```
+
+工具会根据文件内容自动判断是 geosite（域名）还是 geoip（IP），下面的子命令两种文件都能用。
 
 ### 查看帮助
 
@@ -74,9 +81,19 @@ dat2txt export cn -t domain,full,regexp    # 同时导出正则规则
 | `-t, --types` | 要导出的规则类型，默认 `domain,full` |
 | `--attr ATTR` | 只保留带该标签的规则，可以写多次，需要全部满足 |
 | `--exclude-attr ATTR` | 排除带该标签的规则，可以写多次 |
+| `-4, --ipv4` / `-6, --ipv6` | 只导出 IPv4 / IPv6，仅对 geoip 文件有效，默认两者都导出 |
 | `-q, --quiet` | 不逐个打印导出的文件 |
 
-导出结果：每个分类生成一个 `<分类名>.TXT`，每行一个域名，同一文件内已去重，顺序与原文件一致。
+`-t`、`--attr`、`--exclude-attr` 只对 geosite 文件有效。
+
+导出 geoip：
+
+```bash
+dat2txt geoip.dat export cn private        # 生成 CN.TXT、PRIVATE.TXT，每行一个 CIDR
+dat2txt geoip.dat export cn -4             # 只导出 IPv4
+```
+
+导出结果：每个分类生成一个 `<分类名>.TXT`，每行一个域名或 IP 段，同一文件内已去重，顺序与原文件一致。
 
 分类名写错时，会提示相近的分类名，然后继续导出其余分类：
 
@@ -86,11 +103,12 @@ dat2txt export cn -t domain,full,regexp    # 同时导出正则规则
 
 退出码：`0` 表示成功，`1` 表示出错，`2` 表示有部分分类不存在。
 
-#### `search`：查询域名属于哪些分类（简写 `s`）
+#### `search`：查询域名或 IP 属于哪些分类（简写 `s`）
 
 ```bash
 dat2txt search www.youtube.com
 dat2txt search https://claude.ai/new       # 也可以直接粘贴网址
+dat2txt geoip.dat search 114.114.114.114   # geoip 文件按 IP 查询，支持 IPv6
 ```
 
 ```
@@ -134,12 +152,17 @@ CATEGORY-AI-!CN              domain:claude.ai
 | `youtube/youtube.txt` | `YOUTUBE` | YouTube | 180 |
 | `cn/cn.txt` | `CN` | 中国大陆域名（含 dnsmasq-china-list） | 10.9 万 |
 | `cn/china-list.txt` | `CHINA-LIST` | dnsmasq-china-list 原始清单 | 10.8 万 |
+| `cn/geolocation-cn.txt` | `GEOLOCATION-CN` | v2fly 维护的中国大陆域名 | 5,600 |
+| `cn/cn-all.txt` | `CN` + `CHINA-LIST` + `GEOLOCATION-CN` | 以上三份合并去重 | 11 万 |
+| `cn/cn-ip.txt` | geoip `CN` | 中国大陆 IP 段（IPv4 + IPv6） | 5,400 |
 | `advertise/advertise.txt` | `CATEGORY-ADS-ALL` | 广告域名（合并多个广告过滤清单） | 21 万 |
 | `ai/ai.txt` | `CATEGORY-AI-!CN` | 境外 AI 服务 | 230 |
 | `gfw/gfw.txt` | `GFW` | 被墙域名（基于 gfwlist） | 4,500 |
 | `proxy/proxy.txt` | `GEOLOCATION-!CN` | 境外域名，与 Loyalsoldier 的 `proxy-list.txt` 一致 | 2.7 万 |
 
-条数是 2026-12-11 的数据，会随上游更新变化。
+条数是 2026-12-15 的数据，会随上游更新变化。
+
+`cn-all.txt` 中约有 27 个域名来自 `CHINA-LIST`，`CN` 分类特意没有收录它们（多为境外或港澳公司）。这些域名同时出现在 `proxy.txt` 中，用于分流时需要注意。
 
 ### 修改要导出的清单
 
@@ -154,6 +177,10 @@ cn/china-list  CHINA-LIST      # 输出到 cn/china-list.txt
 
 # 多个分类用逗号分隔，会合并去重
 ai          CATEGORY-AI-!CN,CATEGORY-AI-CN
+
+# 分类名前加 geoip: 表示从 geoip.dat 导出 IP 段
+cn/cn-ip    geoip:CN
+lan         geoip:PRIVATE
 ```
 
 可以先用 `dat2txt list -k 关键字` 查到准确的分类名再填写。改完提交即可，workflow 不需要修改。
@@ -163,13 +190,16 @@ ai          CATEGORY-AI-!CN,CATEGORY-AI-CN
 ```bash
 bash scripts/export-lists.sh geosite.dat                 # 输出到当前目录
 bash scripts/export-lists.sh geosite.dat lists.conf out  # 输出到 out/
+bash scripts/export-lists.sh --paths                     # 只列出各清单的输出路径
 ```
+
+`geoip.dat` 默认从 `geosite.dat` 所在目录读取，也可以用第 4 个参数指定路径。
 
 ### 运行流程
 
 workflow 每天北京时间 06:00（UTC 22:00）运行，也可以在 Actions 页面手动触发：
 
-1. 从 Loyalsoldier 发布页下载最新的 `geosite.dat`，并用 `.sha256sum` 文件校验
+1. 从 Loyalsoldier 发布页下载最新的 `geosite.dat` 和 `geoip.dat`，并用 `.sha256sum` 文件校验
 2. 按 `lists.conf` 导出各个清单
 3. 有变化时，由 `github-actions[bot]` 提交并推送；没有变化时不会产生提交
 
@@ -184,9 +214,9 @@ workflow 每天北京时间 06:00（UTC 22:00）运行，也可以在 Actions �
 ### 注意事项
 
 - 公开仓库如果 60 天没有任何活动，GitHub 会自动停用定时任务，需要到 Actions 页面重新启用。
-- `cn.txt` 和 `advertise.txt` 分别约 1.3 MB 和 4.3 MB。每天有变化时都会提交新版本，仓库历史会逐渐变大。如果不需要这两个清单，可以在 `lists.conf` 里删掉。
+- `advertise.txt` 约 4.3 MB，`cn/` 下的 `cn.txt`、`china-list.txt`、`cn-all.txt` 每个约 1.3 MB。每天有变化时都会提交新版本，仓库历史会逐渐变大。不需要的清单可以在 `lists.conf` 里删掉。
 - `proxy.txt` 默认不包含 `GEOLOCATION-!CN` 中的约 150 条正则规则，原因见上文的“规则类型”。
 
 ## 数据来源
 
-域名数据来自 [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat)，它基于 [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community)，并合并了 gfwlist、dnsmasq-china-list 及多个广告过滤清单。版权和许可以各上游项目为准。本项目只负责格式转换，不修改数据内容。
+域名和 IP 数据来自 [Loyalsoldier/v2ray-rules-dat](https://github.com/Loyalsoldier/v2ray-rules-dat)，它基于 [v2fly/domain-list-community](https://github.com/v2fly/domain-list-community)，并合并了 gfwlist、dnsmasq-china-list 及多个广告过滤清单。版权和许可以各上游项目为准。本项目只负责格式转换，不修改数据内容。

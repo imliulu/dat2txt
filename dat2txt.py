@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""dat2txt - 将 V2Ray/Xray 的 geosite 规则库 (dlc.dat / geosite.dat) 导出为 TXT。"""
+"""dat2txt - 将 V2Ray/Xray 的 geosite.dat / dlc.dat（域名）和 geoip.dat（IP）按分类导出为 TXT。"""
 import argparse
 import difflib
+import ipaddress
 import os
 import re
 import sys
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 TYPE_NAMES = {0: "keyword", 1: "regexp", 2: "domain", 3: "full"}
 # 默认数据文件: 环境变量 DLC_DAT > 当前目录的 geosite.dat > dlc.dat
@@ -26,7 +27,12 @@ EXAMPLES = """\
   dat2txt -d /path/geosite.dat list         指定其他 dat 文件
   dat2txt /path/geosite.dat list            同上，dat 文件也可以直接写在子命令前面
 
-输出格式: 每个分类一个 <分类名>.TXT，每行一个域名（已去重）。
+  dat2txt geoip.dat list                    geoip.dat 同样适用，自动识别文件类型
+  dat2txt geoip.dat export cn private       导出 IP 段，每行一个 CIDR
+  dat2txt geoip.dat export cn -4            只导出 IPv4（-6 只导出 IPv6）
+  dat2txt geoip.dat search 114.114.114.114  查询 IP 属于哪些分类
+
+输出格式: 每个分类一个 <分类名>.TXT，每行一个域名或 IP 段（已去重）。
 默认读取当前目录下的 geosite.dat（没有则读 dlc.dat），可用 -d 或环境变量 DLC_DAT 指定。
 查看子命令的详细参数: dat2txt <子命令> -h
 """
@@ -79,27 +85,76 @@ def _parse_domain(buf):
     return TYPE_NAMES.get(dtype, str(dtype)), value, attrs
 
 
-def load_geosite(path):
-    """返回 {分类名大写: 原始字节}，域名在需要时才解析。"""
+def _detect_kind(item):
+    """根据分类里第一条规则判断文件类型。
+
+    geoip 的 CIDR 消息第 1 个字段是 bytes 类型的 IP；
+    geosite 的 Domain 消息第 1 个字段是 varint 类型的规则类型（为 0 时省略，直接是第 2 个字段）。
+    """
+    for f, v in _fields(item):
+        return "geoip" if f == 1 and isinstance(v, memoryview) else "geosite"
+    return None
+
+
+def load_dat(path):
+    """返回 (文件类型 "geosite"/"geoip", {分类名大写: 原始字节})，规则在需要时才解析。"""
     with open(path, "rb") as fh:
         data = memoryview(fh.read())
-    cats = {}
+    cats, kind = {}, None
     for f, entry in _fields(data):
         if f != 1:
             continue
+        name = None
         for gf, gv in _fields(entry):
             if gf == 1:
-                cats[bytes(gv).decode("utf-8").upper()] = entry
+                name = bytes(gv).decode("utf-8").upper()
+            elif gf == 2 and kind is None:
+                kind = _detect_kind(gv)
+            if name and kind:
                 break
+        if name:
+            cats[name] = entry
     if not cats:
-        raise ValueError("文件中没有找到任何分类，可能不是 geosite 格式")
-    return cats
+        raise ValueError("文件中没有找到任何分类，可能不是 geosite/geoip 格式")
+    return kind or "geosite", cats
+
+
+def load_geosite(path):
+    """兼容旧接口: 只返回分类字典。"""
+    return load_dat(path)[1]
+
+
+def rule_count(entry):
+    return sum(1 for f, _ in _fields(entry) if f == 2)
 
 
 def domains_of(entry):
     for f, v in _fields(entry):
         if f == 2:
             yield _parse_domain(v)
+
+
+def _raw_cidrs(entry):
+    """产出 (IP 原始字节, 前缀长度)。"""
+    for f, v in _fields(entry):
+        if f != 2:
+            continue
+        ip, prefix = b"", 0
+        for cf, cv in _fields(v):
+            if cf == 1:
+                ip = bytes(cv)
+            elif cf == 2:
+                prefix = cv
+        if len(ip) in (4, 16):
+            yield ip, prefix
+
+
+def cidrs_of(entry, versions=(4, 6)):
+    """产出 CIDR 字符串，如 1.0.1.0/24、2001:db8::/32。"""
+    for ip, prefix in _raw_cidrs(entry):
+        ver = 4 if len(ip) == 4 else 6
+        if ver in versions:
+            yield str(ipaddress.ip_network((ip, prefix), strict=False))
 
 
 # ---------------------------------------------------------------- helpers
@@ -120,7 +175,7 @@ def open_dat(path):
         fail(f"找不到 dat 文件: {path}\n"
              f"提示: 在 dat 文件所在目录运行，或用 -d 指定路径，例如 dat2txt -d /path/geosite.dat list")
     try:
-        return load_geosite(path)
+        return load_dat(path)
     except (ValueError, IndexError, UnicodeDecodeError) as e:
         fail(f"无法解析 {path}: {e}")
 
@@ -146,9 +201,9 @@ def norm_attrs(items):
 
 # ---------------------------------------------------------------- commands
 def cmd_list(args):
-    cats = open_dat(args.dat)
+    kind, cats = open_dat(args.dat)
     kw = (args.keyword or "").upper()
-    rows = [(n, sum(1 for _ in domains_of(e))) for n, e in cats.items() if kw in n]
+    rows = [(n, rule_count(e)) for n, e in cats.items() if kw in n]
     if args.sort == "count":
         rows.sort(key=lambda r: -r[1])
     elif args.sort == "name":
@@ -158,11 +213,12 @@ def cmd_list(args):
     width = max(len(n) for n, _ in rows)
     for n, c in rows:
         print(f"{n:<{width}}  {c}")
-    info(f"\n共 {len(rows)} 个分类")
+    unit = "IP 段数" if kind == "geoip" else "规则数"
+    info(f"\n共 {len(rows)} 个分类（{args.dat} 是 {kind} 文件，右侧数字为 {unit}）")
 
 
 def cmd_export(args):
-    cats = open_dat(args.dat)
+    kind, cats = open_dat(args.dat)
     if args.all:
         wanted = list(cats)
     elif args.categories:
@@ -178,26 +234,38 @@ def cmd_export(args):
     if not wanted:
         fail("没有可导出的分类")
 
-    types = parse_types(args.types)
-    need, drop = norm_attrs(args.attr), norm_attrs(args.exclude_attr)
+    if kind == "geoip":
+        if args.attr or args.exclude_attr or args.types != "domain,full":
+            info("提示: --types / --attr / --exclude-attr 只对 geosite 文件有效，已忽略")
+        versions = (4,) if args.ipv4 and not args.ipv6 else (6,) if args.ipv6 and not args.ipv4 else (4, 6)
+        unit = "个 IP 段"
+
+        def items(entry):
+            return cidrs_of(entry, versions)
+    else:
+        if args.ipv4 or args.ipv6:
+            info("提示: -4 / -6 只对 geoip 文件有效，已忽略")
+        types = parse_types(args.types)
+        need, drop = norm_attrs(args.attr), norm_attrs(args.exclude_attr)
+        unit = "个域名"
+
+        def items(entry):
+            for dtype, value, attrs in domains_of(entry):
+                aset = set(attrs)
+                if dtype in types and need <= aset and not aset & drop:
+                    yield value
+
     os.makedirs(args.outdir, exist_ok=True)
     total = 0
     for name in wanted:
-        seen, lines = set(), []
-        for dtype, value, attrs in domains_of(cats[name]):
-            aset = set(attrs)
-            if dtype not in types or not need <= aset or aset & drop:
-                continue
-            if value not in seen:
-                seen.add(value)
-                lines.append(value)
+        lines = list(dict.fromkeys(items(cats[name])))
         out = os.path.join(args.outdir, name.replace("/", "_").replace("\\", "_") + ".TXT")
         with open(out, "w", encoding="utf-8", newline="\n") as fh:
             fh.write("\n".join(lines) + ("\n" if lines else ""))
         total += len(lines)
         if not args.quiet:
-            print(f"{name}: {len(lines)} 个域名 -> {out}")
-    info(f"完成: 导出 {len(wanted)} 个分类，共 {total} 个域名")
+            print(f"{name}: {len(lines)} {unit} -> {out}")
+    info(f"完成: 导出 {len(wanted)} 个分类，共 {total} {unit}")
     if missing:
         sys.exit(2)
 
@@ -217,8 +285,32 @@ def _match(dtype, value, host):
     return False
 
 
+def _search_ip(cats, query):
+    try:
+        addr = ipaddress.ip_address(query.strip().strip("[]"))
+    except ValueError:
+        fail(f"'{query}' 不是有效的 IP 地址（geoip 文件只能按 IP 查询）")
+    packed, bits = int.from_bytes(addr.packed, "big"), addr.max_prefixlen
+    nbytes = len(addr.packed)
+    hits = 0
+    for name, entry in cats.items():
+        for ip, prefix in _raw_cidrs(entry):
+            if len(ip) != nbytes:
+                continue
+            shift = bits - prefix
+            if (int.from_bytes(ip, "big") >> shift) == (packed >> shift):
+                print(f"{name:<16} {ipaddress.ip_network((ip, prefix), strict=False)}")
+                hits += 1
+    if not hits:
+        info(f"{addr} 没有命中任何分类")
+        sys.exit(1)
+    info(f"\n{addr} 共命中 {hits} 个 IP 段")
+
+
 def cmd_search(args):
-    cats = open_dat(args.dat)
+    kind, cats = open_dat(args.dat)
+    if kind == "geoip":
+        return _search_ip(cats, args.domain)
     host = args.domain.strip().lower().rstrip(".")
     host = re.sub(r"^[a-z]+://", "", host).split("/")[0].split(":")[0]
     hits = 0
@@ -250,7 +342,7 @@ def _add_help(sp):
 def build_parser():
     p = argparse.ArgumentParser(
         prog="dat2txt",
-        description="将 V2Ray/Xray 的 geosite 规则库 (dlc.dat / geosite.dat) 按分类导出为 TXT，每行一个域名。",
+        description="将 V2Ray/Xray 的 geosite.dat / dlc.dat（域名）和 geoip.dat（IP）按分类导出为 TXT，每行一条。",
         epilog=EXAMPLES, formatter_class=_Formatter, add_help=False)
     p._optionals.title = "选项"
     p.add_argument("-h", "--help", action="help", help="显示帮助信息并退出")
@@ -281,6 +373,9 @@ def build_parser():
                                 "  full     只匹配完全相同的域名\n"
                                 "  regexp   正则表达式（不是域名，默认不导出）\n"
                                 "  keyword  关键字匹配（默认不导出）\n\n"
+                                "geoip 文件:\n"
+                                "  dat2txt geoip.dat export cn private     每行一个 CIDR\n"
+                                "  dat2txt geoip.dat export cn -4          只导出 IPv4\n\n"
                                 "退出码: 0=成功  1=出错  2=部分分类不存在"), add_help=False)
     _add_help(sp)
     sp.add_argument("categories", nargs="*", metavar="分类",
@@ -293,14 +388,18 @@ def build_parser():
                     help="只保留带该标签的规则，如 --attr cn（可多次指定，需全部满足）")
     sp.add_argument("--exclude-attr", action="append", default=[], metavar="ATTR",
                     help="排除带该标签的规则，如 --exclude-attr ads（可多次指定）")
+    sp.add_argument("-4", "--ipv4", action="store_true", help="geoip: 只导出 IPv4")
+    sp.add_argument("-6", "--ipv6", action="store_true", help="geoip: 只导出 IPv6")
     sp.add_argument("-q", "--quiet", action="store_true", help="不逐个打印导出的文件")
     sp.set_defaults(func=cmd_export)
 
-    sp = sub.add_parser("search", aliases=["s"], help="查询某个域名属于哪些分类",
+    sp = sub.add_parser("search", aliases=["s"], help="查询域名（geosite）或 IP（geoip）属于哪些分类",
                         formatter_class=_Formatter,
-                        epilog="示例:\n  dat2txt search www.google.com\n  dat2txt search https://claude.ai/new", add_help=False)
+                        epilog=("示例:\n  dat2txt search www.google.com\n  dat2txt search https://claude.ai/new\n"
+                                "  dat2txt geoip.dat search 114.114.114.114\n  dat2txt geoip.dat search 2400:3200::1"),
+                        add_help=False)
     _add_help(sp)
-    sp.add_argument("domain", help="要查询的域名或 URL")
+    sp.add_argument("domain", metavar="查询", help="geosite 文件填域名或 URL，geoip 文件填 IP 地址")
     sp.set_defaults(func=cmd_search)
     return p
 

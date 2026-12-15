@@ -2,8 +2,8 @@
 dlc.dat
 *.dat
 
-# 本地测试导出的文件
-*.TXT
+# 在项目根目录直接运行 dat2txt export 生成的文件（只匹配根目录，避免误伤 cn/cn.txt 等清单）
+/*.TXT
 
 # Python
 __pycache__/
