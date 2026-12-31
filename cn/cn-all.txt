@@ -109230,6 +109230,7 @@ caocao.com.cn
 caocaokeji.cn
 capcut.cn
 cas.cn
+cass.cn
 cbern.com.cn
 cbn.cn
 cc-pay.cn
@@ -110183,6 +110184,7 @@ opsai.cn
 oracle-tencent.cn
 oracle-tencent.com.cn
 oracle-tencent.net.cn
+oschina.cn
 oss-cn-beijing.aliyuncs.com
 oss-cn-chengdu.aliyuncs.com
 oss-cn-guangzhou.aliyuncs.com
